@@ -97,3 +97,19 @@
 **Rationale**: With 5 rule types, a plugin architecture would be over-engineering. The switch is clear, easy to extend, and easy for another AI to understand.
 
 **Tradeoff**: If rule types grow to 20+, refactor to a rule registry pattern.
+
+### 13. Logout via fetch() + client-side redirect, not form action
+
+**Decision**: The sidebar logout button uses `fetch("/api/auth/logout", { method: "POST" })` followed by `router.push("/login")`, rather than a `<form action="...">` submission.
+
+**Rationale**: The sidebar is a client component (required for `usePathname` to highlight the active nav item). In Next.js 15, a `<form action="/api/...">` inside a client component does not behave like a traditional HTML form POST — Next.js intercepts it and treats it as a server action reference, which fails when pointed at an API route URL string. Using explicit `fetch()` is the correct pattern for client components calling Route Handlers.
+
+**Tradeoff**: Requires the logout API route to return JSON instead of using `redirect()`. The client handles navigation. This is the standard pattern for client-side mutations in Next.js.
+
+### 14. Mutation API routes use try-catch, GET routes do not
+
+**Decision**: Routes that call `prisma.update()` or `prisma.delete()` (alert acknowledge, alert resolve, rule toggle) are wrapped in try-catch and return 404 on Prisma `P2025` errors. GET routes that use `findMany` or `count` are not wrapped.
+
+**Rationale**: `prisma.update({ where: { id } })` throws if the record doesn't exist. Without a try-catch, this produces an unhandled 500 with a raw Prisma error message in the response. `prisma.findMany({ where: { ... } })` never throws for missing records — it returns an empty array. So GET routes are inherently safe against invalid IDs, while mutation routes are not.
+
+**Tradeoff**: GET routes will still return raw 500s on actual database connection failures. This is acceptable for MVP — a dead database is an infrastructure problem, not an application logic problem.
