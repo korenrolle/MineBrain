@@ -1,0 +1,250 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// --- Auth ---
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         String   @default("admin") // admin | viewer (MVP: admin only)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+// --- Workers ---
+
+enum WorkerStatus {
+  ONLINE
+  OFFLINE
+  ERROR
+  MAINTENANCE
+}
+
+model Worker {
+  id             String       @id @default(cuid())
+  name           String
+  rigId          String?      @map("rig_id") // external rig identifier
+  ipAddress      String?      @map("ip_address")
+  status         WorkerStatus @default(OFFLINE)
+  currentCoin    String?      @map("current_coin") // e.g. "ETH", "KAS", "RVN"
+  currentAlgo    String?      @map("current_algo") // e.g. "ethash", "kheavyhash"
+  hashrate       Float?       // current hashrate in MH/s (normalized)
+  temperature    Float?       // celsius
+  fanSpeed       Int?         @map("fan_speed") // percentage
+  powerDraw      Float?       @map("power_draw") // watts
+  uptime         Int?         // seconds since last restart
+  lastSeenAt     DateTime?    @map("last_seen_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  metrics        WorkerMetric[]
+  actions        Action[]
+  alerts         Alert[]
+  ruleEvaluations RuleEvaluation[]
+
+  @@map("workers")
+}
+
+// --- Metrics ---
+
+model WorkerMetric {
+  id          String   @id @default(cuid())
+  workerId    String   @map("worker_id")
+  hashrate    Float?
+  temperature Float?
+  fanSpeed    Int?     @map("fan_speed")
+  powerDraw   Float?   @map("power_draw")
+  acceptedShares  Int? @map("accepted_shares")
+  rejectedShares  Int? @map("rejected_shares")
+  coin        String?
+  algo        String?
+  recordedAt  DateTime @default(now()) @map("recorded_at")
+
+  worker Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  @@index([workerId, recordedAt])
+  @@map("worker_metrics")
+}
+
+// --- Profitability ---
+
+model ProfitabilitySnapshot {
+  id              String   @id @default(cuid())
+  coin            String
+  algo            String
+  revenuePerMh    Float    @map("revenue_per_mh") // USD per MH/s per day
+  networkDifficulty Float? @map("network_difficulty")
+  networkHashrate Float?   @map("network_hashrate")
+  coinPrice       Float?   @map("coin_price") // USD
+  source          String   @default("mock") // "whattomine" | "nicehash" | "mock"
+  recordedAt      DateTime @default(now()) @map("recorded_at")
+
+  @@index([coin, recordedAt])
+  @@map("profitability_snapshots")
+}
+
+// --- Rules ---
+
+enum RuleType {
+  WORKER_OFFLINE
+  TEMP_HIGH
+  HASHRATE_LOW
+  REJECTED_SHARES_HIGH
+  PROFITABILITY_SWITCH
+  CUSTOM
+}
+
+enum RuleSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+model Rule {
+  id          String       @id @default(cuid())
+  name        String
+  type        RuleType
+  severity    RuleSeverity @default(WARNING)
+  enabled     Boolean      @default(true)
+  config      Json         // rule-specific thresholds and parameters
+  description String?
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  evaluations RuleEvaluation[]
+
+  @@map("rules")
+}
+
+model RuleEvaluation {
+  id          String   @id @default(cuid())
+  ruleId      String   @map("rule_id")
+  workerId    String?  @map("worker_id")
+  triggered   Boolean
+  details     Json?    // evaluation context and values
+  evaluatedAt DateTime @default(now()) @map("evaluated_at")
+
+  rule   Rule    @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  worker Worker? @relation(fields: [workerId], references: [id], onDelete: SetNull)
+
+  @@index([ruleId, evaluatedAt])
+  @@index([workerId, evaluatedAt])
+  @@map("rule_evaluations")
+}
+
+// --- Actions ---
+
+enum ActionType {
+  SWITCH_COIN
+  RESTART_WORKER
+  PAUSE_WORKER
+  RESUME_WORKER
+  MARK_MAINTENANCE
+  CUSTOM
+}
+
+enum ActionStatus {
+  PENDING
+  EXECUTING
+  COMPLETED
+  FAILED
+  SIMULATED
+}
+
+model Action {
+  id          String       @id @default(cuid())
+  workerId    String       @map("worker_id")
+  type        ActionType
+  status      ActionStatus @default(PENDING)
+  params      Json?        // action-specific parameters (e.g. target coin)
+  result      Json?        // execution result or error details
+  triggeredBy String?      @map("triggered_by") // "rule:<id>" | "manual" | "profitability"
+  createdAt   DateTime     @default(now()) @map("created_at")
+  completedAt DateTime?    @map("completed_at")
+
+  worker Worker @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  @@index([workerId, createdAt])
+  @@map("actions")
+}
+
+// --- Alerts ---
+
+enum AlertSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum AlertStatus {
+  ACTIVE
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+model Alert {
+  id          String        @id @default(cuid())
+  workerId    String?       @map("worker_id")
+  severity    AlertSeverity
+  status      AlertStatus   @default(ACTIVE)
+  title       String
+  message     String
+  source      String        // "rule:<id>" | "monitor" | "manual"
+  metadata    Json?
+  createdAt   DateTime      @default(now()) @map("created_at")
+  resolvedAt  DateTime?     @map("resolved_at")
+
+  worker Worker? @relation(fields: [workerId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([workerId, createdAt])
+  @@map("alerts")
+}
+
+// --- Audit Log ---
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  entityType  String   @map("entity_type") // "worker" | "rule" | "action" | "alert" | "system"
+  entityId    String?  @map("entity_id")
+  action      String   // "created" | "updated" | "switched_coin" | "rule_triggered" etc.
+  details     Json?
+  performedBy String?  @map("performed_by") // user id or "system"
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// --- Integrations ---
+
+enum IntegrationType {
+  MINING_PLATFORM  // HiveOS, minerstat
+  POOL             // mining pool APIs
+  PROFITABILITY    // WhatToMine, etc.
+  NOTIFICATION     // Telegram, Discord, email
+}
+
+model Integration {
+  id          String          @id @default(cuid())
+  name        String
+  type        IntegrationType
+  provider    String          // "hiveos" | "minerstat" | "nicehash" | "telegram" etc.
+  enabled     Boolean         @default(false)
+  config      Json            @default("{}") // encrypted config / API keys reference
+  lastSyncAt  DateTime?       @map("last_sync_at")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  @@map("integrations")
+}

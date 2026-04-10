@@ -1,0 +1,26 @@
+{
+  "name": "minebrain",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "db:generate": "npm run generate --workspace=@minebrain/database",
+    "db:push": "npm run push --workspace=@minebrain/database",
+    "db:seed": "npm run seed --workspace=@minebrain/database",
+    "brain:dev": "npm run dev --workspace=@minebrain/brain",
+    "web:dev": "npm run dev --workspace=@minebrain/web"
+  },
+  "devDependencies": {
+    "turbo": "^2.3.0",
+    "typescript": "^5.7.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "npm@10.9.7"
+}
