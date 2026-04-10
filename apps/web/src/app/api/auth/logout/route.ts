@@ -1,7 +1,7 @@
 import { logout } from "@/lib/auth";
-import { redirect } from "next/navigation";
+import { NextResponse } from "next/server";
 
 export async function POST() {
   await logout();
-  redirect("/login");
+  return NextResponse.json({ success: true });
 }

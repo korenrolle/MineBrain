@@ -6,19 +6,24 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const alert = await prisma.alert.update({
-    where: { id },
-    data: { status: "RESOLVED", resolvedAt: new Date() },
-  });
 
-  await prisma.auditLog.create({
-    data: {
-      entityType: "alert",
-      entityId: id,
-      action: "resolved",
-      performedBy: "admin",
-    },
-  });
+  try {
+    const alert = await prisma.alert.update({
+      where: { id },
+      data: { status: "RESOLVED", resolvedAt: new Date() },
+    });
 
-  return NextResponse.json({ data: alert });
+    await prisma.auditLog.create({
+      data: {
+        entityType: "alert",
+        entityId: id,
+        action: "resolved",
+        performedBy: "admin",
+      },
+    });
+
+    return NextResponse.json({ data: alert });
+  } catch {
+    return NextResponse.json({ error: "Alert not found" }, { status: 404 });
+  }
 }

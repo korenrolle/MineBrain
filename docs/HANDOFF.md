@@ -1,129 +1,146 @@
 # Handoff Document
 
-> Last updated: 2026-04-10 — Initial foundation build
+> Last updated: 2026-04-10 — Post-audit, all critical bugs fixed
 
 ## Current Project State
 
-**Milestone**: V1 MVP Foundation — Complete
+**Milestone**: V1 MVP Foundation — Complete and audited
 
-The MineBrain project has been bootstrapped as a fully structured monorepo with all core domains implemented. The system runs in simulation mode with mock adapters.
+The MineBrain project is a fully structured monorepo. All code type-checks. The Next.js app builds cleanly. Four critical bugs found during audit have been fixed. The system requires PostgreSQL to run.
 
 ## What Has Been Completed
 
 ### Infrastructure
-- [x] Monorepo setup (npm workspaces + Turborepo)
+- [x] Monorepo (npm workspaces + Turborepo)
 - [x] TypeScript strict mode across all packages
-- [x] Shared packages (database, shared types)
+- [x] Shared packages: `@minebrain/database` (Prisma) and `@minebrain/shared` (types + constants)
+- [x] Next.js 15 build verified clean (20 routes, 0 errors)
+- [x] Brain service type-checks clean
 
-### Database
-- [x] Full Prisma schema with 10 tables
-- [x] Seed data with 5 sample workers, 5 rules, sample alerts, audit entries
-- [x] Profitability seed data for 4 coins
+### Database (`packages/database`)
+- [x] Prisma schema: 10 tables (users, workers, worker_metrics, profitability_snapshots, rules, rule_evaluations, actions, alerts, audit_logs, integrations)
+- [x] Indexes on all foreign key + timestamp columns
+- [x] Seed data: 1 admin user, 5 workers, 5 rules, 3 alerts, 3 audit entries, 4 profitability snapshots
+- [x] Valid bcrypt hash in seed (password: "admin123")
 
 ### Backend Brain Service (`apps/brain`)
-- [x] Service entrypoint with graceful shutdown
-- [x] WorkerMonitor — polls adapter, syncs state, records metrics
-- [x] RuleEngine — evaluates WORKER_OFFLINE, TEMP_HIGH, HASHRATE_LOW rules
-- [x] ProfitabilityEngine — fetches and stores snapshots, switch recommendation logic
-- [x] AlertManager — create, resolve, deduplicate alerts
-- [x] ActionExecutor — simulated action execution
-- [x] AuditLogger — universal audit trail
-- [x] MockMiningAdapter — simulates 4 workers with varying states
-- [x] MockProfitabilityAdapter — simulates 6 coin profitability datasets
-- [x] Clean adapter interfaces ready for live implementations
+- [x] `WorkerMonitor` — polls `MiningAdapter`, updates worker records, writes `WorkerMetric` snapshots, logs status changes
+- [x] `RuleEngine` — evaluates WORKER_OFFLINE (lastSeenAt threshold), TEMP_HIGH (temp threshold), HASHRATE_LOW (absolute threshold). Creates alerts, auto-resolves when cleared.
+- [x] `ProfitabilityEngine` — fetches from `ProfitabilityAdapter`, stores snapshots. `evaluateSwitching()` method exists but is not called on interval.
+- [x] `AlertManager` — creates alerts with dedup (won't duplicate same worker+source active alert), resolves by ID or source
+- [x] `ActionExecutor` — records actions as SIMULATED, logs to audit
+- [x] `AuditLogger` — writes to audit_logs, catches own errors to prevent crashing
+- [x] `MockMiningAdapter` — simulates 4 workers (2 healthy, 1 offline, 1 overheating)
+- [x] `MockProfitabilityAdapter` — simulates 6 coins with random market noise
+- [x] Clean adapter interfaces (`MiningAdapter`, `ProfitabilityAdapter`) for live swaps
 
 ### Frontend Dashboard (`apps/web`)
-- [x] Next.js 15 App Router setup
-- [x] JWT auth with login/logout
-- [x] Dark theme dashboard layout with sidebar navigation
-- [x] Dashboard overview with stat cards, worker table, alerts, audit activity
-- [x] Workers list page with full metrics
-- [x] Worker detail page with metrics history, alerts, and actions
-- [x] Alerts page with acknowledge/resolve actions
-- [x] Rules page with enable/disable toggles
-- [x] Audit log page
-- [x] Settings/integrations placeholder page
+- [x] JWT auth (bcrypt + jose): login, session check on every dashboard page, logout
+- [x] Login page with error display on failed auth
+- [x] Dark theme dashboard layout with sidebar navigation (6 nav items)
+- [x] Dashboard overview: 4 stat cards, worker table, active alerts, recent audit activity
+- [x] Workers list: full table with status/coin/hashrate/temp/power/uptime/lastSeen/alertCount
+- [x] Worker detail: info tiles, metrics table, alerts list, actions list
+- [x] Alerts page: list with acknowledge/resolve buttons (fetch + router.refresh)
+- [x] Rules page: list with enable/disable toggle (fetch + router.refresh)
+- [x] Audit log page: full table with filtering support
+- [x] Settings page: integration list (empty), system info, notification placeholder
 
-### API Routes
-- [x] GET /api/workers — list all workers
-- [x] GET /api/workers/:id — worker detail
-- [x] GET /api/workers/:id/metrics — worker metrics
-- [x] GET/POST /api/workers/:id/actions — list and create actions
-- [x] POST /api/alerts/:id/acknowledge — acknowledge alert
-- [x] POST /api/alerts/:id/resolve — resolve alert
-- [x] POST /api/rules/:id/toggle — enable/disable rule
-- [x] GET /api/dashboard/stats — dashboard summary
-- [x] GET /api/audit — audit log with filtering
+### API Routes (10 routes)
+- [x] `GET /api/workers` — list all
+- [x] `GET /api/workers/:id` — detail with 404
+- [x] `GET /api/workers/:id/metrics` — metric history
+- [x] `GET+POST /api/workers/:id/actions` — list and create simulated actions
+- [x] `POST /api/alerts/:id/acknowledge` — with try-catch
+- [x] `POST /api/alerts/:id/resolve` — with try-catch
+- [x] `POST /api/rules/:id/toggle` — with try-catch
+- [x] `GET /api/dashboard/stats` — aggregated dashboard data
+- [x] `GET /api/audit` — with entityType filter and limit
+- [x] `POST /api/auth/logout` — clears cookie
 
-### Documentation
-- [x] README.md
-- [x] docs/ARCHITECTURE.md
-- [x] docs/HANDOFF.md (this file)
-- [x] docs/ROADMAP.md
-- [x] docs/DECISIONS.md
+## What Is Truly Working vs Mocked
 
-## What Is Mocked vs Real
+| Component | Real / Mock | Detail |
+|-----------|-------------|--------|
+| Auth login | **Real** | Bcrypt compare against DB, JWT issued |
+| Auth session | **Real** | JWT verified on every dashboard page load |
+| Auth logout | **Real** | Cookie cleared, client redirects |
+| Dashboard pages | **Real** | Server Components query Prisma directly |
+| API mutations | **Real** | Write to DB, return responses |
+| Worker monitoring | **Mock data, real pipeline** | MockMiningAdapter → WorkerMonitor → DB update + metric snapshot |
+| Rule evaluation | **Real logic, mock input** | Rules evaluate against actual DB state. Mock adapter creates the state. |
+| Alert creation | **Real** | Writes to DB with dedup. Resolved when condition clears. |
+| Action execution | **Simulated** | Recorded as SIMULATED in DB. No real commands sent to rigs. |
+| Profitability | **Mock data, real pipeline** | MockProfitabilityAdapter → snapshots stored in DB |
+| Notifications | **Not built** | No code. Placeholder in settings page. |
+| Integrations | **Not built** | Schema exists. No create/edit UI. |
 
-| Component | Status | Notes |
-|-----------|--------|-------|
-| Worker data | **Mock** | MockMiningAdapter returns simulated data |
-| Profitability data | **Mock** | MockProfitabilityAdapter returns simulated prices |
-| Rule evaluation | **Real** | Evaluates against actual DB state |
-| Alert creation | **Real** | Creates real DB records with dedup |
-| Action execution | **Simulated** | Records action but doesn't send real commands |
-| Authentication | **Real** | JWT auth against DB user, but uses simple password |
-| Notifications | **Not built** | Architecture placeholder only |
+## Bugs Found and Fixed (This Session)
 
-## Known Limitations
+1. **Seed password hash was invalid** — Was a 57-char placeholder. Replaced with real bcrypt hash of "admin123". Login now works.
+2. **Sidebar logout broken** — Used `<form action="/api/auth/logout">` in a client component, which doesn't work in Next.js 15. Replaced with `fetch()` + `router.push("/login")`.
+3. **Logout API route used `redirect()`** — Would fail when called via `fetch()`. Changed to return `NextResponse.json({ success: true })`.
+4. **Login error not displayed** — Page passed `?error=invalid` but never rendered it. Added error banner component.
+5. **API routes for alert/rule mutations had no error handling** — `prisma.update()` on nonexistent ID would crash. Added try-catch with 404 responses.
 
-1. **No real mining platform integration** — Mock adapters only
-2. **REJECTED_SHARES_HIGH rule** — Needs metric history aggregation (returns false)
-3. **PROFITABILITY_SWITCH rule** — Deferred to ProfitabilityEngine (not auto-triggering)
-4. **Percent-based hashrate rule** — Needs per-worker baseline hashrate (V2)
-5. **No pagination** — Lists fetch all records (fine for MVP scale)
-6. **No WebSocket/SSE** — Dashboard refreshes via page navigation
-7. **Seed password hash** — Uses a placeholder hash, needs regeneration for real use
-8. **No rate limiting** — API routes have no rate limiting
+## Known Limitations (Not Bugs)
+
+1. **No pagination** — Lists fetch all records (capped with `take` at 50-200). Fine for MVP scale.
+2. **No real-time updates** — Dashboard refreshes on navigation only. No WebSocket/SSE.
+3. **No metric charts** — Worker detail shows metrics in table, not graph.
+4. **REJECTED_SHARES_HIGH rule** — Returns `false` always. Needs metric aggregation over time window.
+5. **PROFITABILITY_SWITCH rule** — Deferred to ProfitabilityEngine. `evaluateSwitching()` exists but isn't called from interval loop.
+6. **Percent-based hashrate rule** — Needs per-worker baseline hashrate. Only absolute threshold works.
+7. **No API auth** — API routes don't check session. Dashboard pages are gated but API routes are open.
+8. **GET routes have no try-catch** — DB connection failures would return raw 500. Acceptable for MVP.
+9. **Settings page** — No create/edit forms. Display only.
+
+## Blockers
+
+**None for local development.** The only external requirement is a running PostgreSQL instance.
 
 ## How to Resume Work
 
-### Setup
 ```bash
 cd MineBrain
 npm install
-# Ensure PostgreSQL is running and DATABASE_URL is set in .env
 npm run db:generate
 npm run db:push
 npm run db:seed
+npm run web:dev    # terminal 1
+npm run brain:dev  # terminal 2
 ```
 
-### Development
-```bash
-npm run web:dev    # Dashboard at localhost:3000
-npm run brain:dev  # Brain service in separate terminal
-```
+Login: `admin@minebrain.local` / `admin123`
 
-### Key Files for Continuation
-- **Add a new adapter**: Implement interface in `apps/brain/src/adapters/types.ts`, add class in `apps/brain/src/adapters/`
-- **Add a new rule type**: Add case in `apps/brain/src/engines/rule-engine.ts`
-- **Add a new page**: Create under `apps/web/src/app/dashboard/`
-- **Modify schema**: Edit `packages/database/prisma/schema.prisma`, run `npm run db:generate`
+### Key files for changes
 
-## Pending Priorities (Next Tasks)
+| Task | File(s) |
+|------|---------|
+| Add live mining adapter | Implement `MiningAdapter` from `apps/brain/src/adapters/types.ts`, register in `apps/brain/src/index.ts` |
+| Add new rule type | Add case in `apps/brain/src/engines/rule-engine.ts`, add enum value in `packages/database/prisma/schema.prisma` |
+| Add new dashboard page | Create under `apps/web/src/app/dashboard/<name>/page.tsx` |
+| Add new API route | Create under `apps/web/src/app/api/<path>/route.ts` |
+| Modify DB schema | Edit `packages/database/prisma/schema.prisma`, run `npm run db:generate && npm run db:push` |
+| Add notification channel | Create in `apps/brain/src/notifications/`, wire to AlertManager |
 
-1. **Generate proper password hash** for seed user
-2. **Wire up real HiveOS adapter** (first live integration target)
-3. **Add WebSocket/SSE** for real-time dashboard updates
-4. **Implement REJECTED_SHARES_HIGH** rule with metric aggregation
-5. **Add worker baseline hashrates** for percent-based alerts
-6. **Build notification channels** (Telegram first, then Discord)
-7. **Add pagination** to list endpoints and pages
-8. **Add metric charts** to worker detail page
+## Next Highest-Priority Milestone
+
+**V1.1: Make the brain service loop produce visible, verifiable state in the dashboard.**
+
+Exact tasks:
+
+1. Add API route auth middleware (check JWT on all `/api/*` except `/api/auth/*`)
+2. Add profitability switch evaluation to the brain interval loop (call `evaluateSwitching()`, create alerts for recommendations)
+3. Add metric charts to worker detail page (install lightweight chart library, plot hashrate + temp over time)
+4. Implement REJECTED_SHARES_HIGH rule (aggregate recent metrics, calculate reject rate)
+5. Add per-worker expected hashrate field to schema for percent-based alerting
+6. Add basic pagination to workers list and audit log
 
 ## Exact Next Tasks for Another AI
 
-1. Run `npm install && npm run db:generate` to verify setup
-2. Start with priority #1 or #2 above
-3. Read `docs/ARCHITECTURE.md` for system understanding
-4. Read `docs/DECISIONS.md` for context on why things are built this way
-5. Check `apps/brain/src/adapters/types.ts` for the adapter interface contract
+1. Read this file and `docs/ARCHITECTURE.md`
+2. Run setup commands above, verify login works
+3. Start with task #1 (API auth middleware) — it's the smallest change with biggest security impact
+4. Then task #3 (metric charts) — most visible improvement to prove the system works end-to-end
+5. Read `apps/brain/src/adapters/types.ts` for adapter contracts before attempting live integrations

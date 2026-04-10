@@ -11,9 +11,9 @@ async function main() {
     update: {},
     create: {
       email: "admin@minebrain.local",
-      // bcrypt hash of "admin123"
+      // bcrypt hash of "admin123" — generated via bcryptjs.hash("admin123", 10)
       passwordHash:
-        "$2b$10$K4GBq5X0Q5Z5Z5Z5Z5Z5ZOQ5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5Z5",
+        "$2a$10$wYVsRcDm5p2V3jJOv9xbcOPjdD7BvAzjLK5rDdr/Jh6Ho21O6SO3S",
       role: "admin",
     },
   });

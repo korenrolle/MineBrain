@@ -2,9 +2,15 @@ import { redirect } from "next/navigation";
 import { getSession, authenticate } from "@/lib/auth";
 import { LoginForm } from "./login-form";
 
-export default async function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
   const session = await getSession();
   if (session) redirect("/dashboard");
+
+  const { error } = await searchParams;
 
   async function loginAction(formData: FormData) {
     "use server";
@@ -12,7 +18,6 @@ export default async function LoginPage() {
     const password = formData.get("password") as string;
     const result = await authenticate(email, password);
     if (result.success) redirect("/dashboard");
-    // On failure, redirect back with error
     redirect("/login?error=invalid");
   }
 
@@ -26,6 +31,11 @@ export default async function LoginPage() {
               Mining Command Center
             </p>
           </div>
+          {error && (
+            <div className="mb-4 rounded-lg border border-red-800 bg-red-900/20 p-3 text-sm text-red-400">
+              Invalid email or password.
+            </div>
+          )}
           <LoginForm action={loginAction} />
         </div>
       </div>

@@ -6,23 +6,28 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const body = await request.json();
-  const { enabled } = body as { enabled: boolean };
 
-  const rule = await prisma.rule.update({
-    where: { id },
-    data: { enabled },
-  });
+  try {
+    const body = await request.json();
+    const { enabled } = body as { enabled: boolean };
 
-  await prisma.auditLog.create({
-    data: {
-      entityType: "rule",
-      entityId: id,
-      action: enabled ? "enabled" : "disabled",
-      details: { ruleName: rule.name },
-      performedBy: "admin",
-    },
-  });
+    const rule = await prisma.rule.update({
+      where: { id },
+      data: { enabled },
+    });
 
-  return NextResponse.json({ data: rule });
+    await prisma.auditLog.create({
+      data: {
+        entityType: "rule",
+        entityId: id,
+        action: enabled ? "enabled" : "disabled",
+        details: { ruleName: rule.name },
+        performedBy: "admin",
+      },
+    });
+
+    return NextResponse.json({ data: rule });
+  } catch {
+    return NextResponse.json({ error: "Rule not found" }, { status: 404 });
+  }
 }
