@@ -4,6 +4,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { WorkerStatusBadge } from "@/components/worker-status-badge";
 import { AlertSeverityBadge } from "@/components/alert-severity-badge";
+import { WorkerMetricCharts } from "@/components/worker-metric-charts";
 import {
   formatHashrate,
   formatPower,
@@ -41,6 +42,10 @@ export default async function WorkerDetailPage({
   ]);
 
   if (!worker) notFound();
+
+  const metricsAscending = [...metrics].sort(
+    (a, b) => a.recordedAt.getTime() - b.recordedAt.getTime()
+  );
 
   return (
     <>
@@ -96,6 +101,14 @@ export default async function WorkerDetailPage({
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <WorkerMetricCharts
+          metrics={metricsAscending.map((metric) => ({
+            recordedAt: metric.recordedAt.toISOString(),
+            hashrate: metric.hashrate,
+            temperature: metric.temperature,
+          }))}
+        />
+
         {/* Recent Metrics */}
         <div className="card">
           <h2 className="mb-4 text-lg font-semibold text-white">

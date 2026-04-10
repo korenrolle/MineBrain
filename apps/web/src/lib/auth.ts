@@ -1,12 +1,12 @@
-import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import { prisma } from "@minebrain/database";
-
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.AUTH_SECRET || "minebrain-dev-secret-change-in-production"
-);
-const COOKIE_NAME = "minebrain-session";
+import {
+  COOKIE_NAME,
+  type SessionUser,
+  signSessionToken,
+  verifySessionToken,
+} from "@/lib/session-token";
 
 export async function authenticate(
   email: string,
@@ -22,10 +22,11 @@ export async function authenticate(
     return { success: false, error: "Invalid credentials" };
   }
 
-  const token = await new SignJWT({ userId: user.id, email: user.email, role: user.role })
-    .setProtectedHeader({ alg: "HS256" })
-    .setExpirationTime("24h")
-    .sign(JWT_SECRET);
+  const token = await signSessionToken({
+    userId: user.id,
+    email: user.email,
+    role: user.role,
+  });
 
   const cookieStore = await cookies();
   cookieStore.set(COOKIE_NAME, token, {
@@ -43,13 +44,7 @@ export async function getSession(): Promise<SessionUser | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(COOKIE_NAME)?.value;
   if (!token) return null;
-
-  try {
-    const { payload } = await jwtVerify(token, JWT_SECRET);
-    return payload as unknown as SessionUser;
-  } catch {
-    return null;
-  }
+  return verifySessionToken(token);
 }
 
 export async function logout(): Promise<void> {
@@ -57,8 +52,4 @@ export async function logout(): Promise<void> {
   cookieStore.delete(COOKIE_NAME);
 }
 
-export interface SessionUser {
-  userId: string;
-  email: string;
-  role: string;
-}
+export type { SessionUser };
