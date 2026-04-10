@@ -25,7 +25,8 @@ async function main() {
   const profitabilityEngine = new ProfitabilityEngine(
     prisma,
     profitabilityAdapter,
-    audit
+    audit,
+    alertManager
   );
 
   // Poll intervals from env or defaults
@@ -40,18 +41,20 @@ async function main() {
   console.log(`[MineBrain] Rule eval interval: ${ruleInterval}ms`);
   console.log(`[MineBrain] Profitability fetch interval: ${profitInterval}ms`);
 
+  const runProfitabilityCycle = async () => {
+    await profitabilityEngine.fetch();
+    await profitabilityEngine.processRecommendations();
+  };
+
   // Initial runs
   await workerMonitor.poll();
   await ruleEngine.evaluate();
-  await profitabilityEngine.fetch();
+  await runProfitabilityCycle();
 
   // Recurring loops
   const workerTimer = setInterval(() => workerMonitor.poll(), pollInterval);
   const ruleTimer = setInterval(() => ruleEngine.evaluate(), ruleInterval);
-  const profitTimer = setInterval(
-    () => profitabilityEngine.fetch(),
-    profitInterval
-  );
+  const profitTimer = setInterval(() => runProfitabilityCycle(), profitInterval);
 
   await audit.log({
     entityType: "system",

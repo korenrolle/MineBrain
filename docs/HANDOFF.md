@@ -1,6 +1,6 @@
 # Handoff Document
 
-> Last updated: 2026-04-10 — Post-audit, all bugs fixed and QA-verified
+> Last updated: 2026-04-10 — V1.1 security + charts + profitability recommendation loop wired
 
 ## Current Project State
 
@@ -102,17 +102,79 @@ Each fix was verified by tracing the exact code path, not just building:
 | Worker actions POST (invalid ID) | `prisma.worker.findUnique()` → null → explicit 404 check (was already correct) | **PASS** |
 | GET routes with invalid IDs | `findMany({ where: { workerId: "nonexistent" } })` returns `[]` — no crash, no error | **PASS** |
 
+
+## V1.1 Updates (Implemented)
+
+### 1) API auth protection for route handlers
+- Added `apps/web/src/middleware.ts` with a reusable guard pattern for API routes.
+- Middleware enforces auth on **all `/api/*` routes except `/api/auth/*`**.
+- Unauthorized API access now returns strict JSON: `401 { error: "Unauthorized", details: "Authentication required for this API route" }`.
+- Session validation is centralized via shared token helpers in `apps/web/src/lib/session-token.ts` to avoid route-by-route duplication.
+
+**Auth-exempt API routes (still public):**
+- `POST /api/auth/login`
+- `POST /api/auth/logout`
+- `GET /api/auth/session`
+
+**Protected API routes (require valid `minebrain-session` cookie):**
+- `/api/workers`
+- `/api/workers/:id`
+- `/api/workers/:id/metrics`
+- `/api/workers/:id/actions`
+- `/api/alerts/:id/acknowledge`
+- `/api/alerts/:id/resolve`
+- `/api/rules/:id/toggle`
+- `/api/dashboard/stats`
+- `/api/audit`
+
+### 2) Worker detail metric charts
+- Added operator-focused trend charts to worker detail page via `apps/web/src/components/worker-metric-charts.tsx`.
+- Charts included:
+  - Hashrate over time
+  - Temperature over time
+- Existing Recent Metrics table remains in place (charts complement table).
+- Data source is existing `worker_metrics` snapshots from Prisma.
+- Time range shown in UI: **last 20 snapshots** (oldest → newest) with explicit start/end timestamps.
+- Sparse/empty handling:
+  - 0 points: clear empty-state card
+  - <2 points per chart: per-chart fallback message instead of broken lines
+- Snapshot order correctness:
+  - DB still fetches `recordedAt desc`
+  - Chart input is explicitly sorted ascending before rendering
+
+### 3) Profitability recommendation loop wiring
+- `evaluateSwitching()` is now called from the recurring profitability cycle in `apps/brain/src/index.ts` via `processRecommendations()`.
+- The profitability cycle now does:
+  1. fetch latest profitability snapshots
+  2. evaluate switching recommendations
+  3. persist recommendation visibility signals (alerts + audit)
+
+- Threshold logic:
+  - Uses `DEFAULT_THRESHOLDS.minProfitImprovementPercent` (15%) unless overridden in method call.
+  - Recommendations below threshold are ignored.
+
+- Duplicate suppression:
+  - Source key is worker-specific (`profitability:worker:<workerId>`).
+  - Recommendation signature (`workerId:currentCoin:recommendedCoin:improvementPercent`) is stored in alert metadata.
+  - If an active alert has the same signature, the cycle skips writes (no alert spam).
+  - If recommendation changes, same alert is updated in place.
+  - If worker no longer qualifies, active profitability alert is resolved.
+
+- Visibility flow (brain → DB → UI):
+  - Brain writes recommendation alerts (`alerts` table, source prefixed `profitability:worker:`).
+  - Brain writes audit entries (`audit_logs`, action `profitability_switch_recommended`) with reasoning and threshold.
+  - Existing dashboard + alerts + audit pages surface these DB writes without additional API changes.
+
 ## Known Limitations (Not Bugs)
 
 1. **No pagination** — Lists fetch all records (capped with `take` at 50-200). Fine for MVP scale.
 2. **No real-time updates** — Dashboard refreshes on navigation only. No WebSocket/SSE.
-3. **No metric charts** — Worker detail shows metrics in table, not graph.
-4. **REJECTED_SHARES_HIGH rule** — Returns `false` always. Needs metric aggregation over time window.
-5. **PROFITABILITY_SWITCH rule** — Deferred to ProfitabilityEngine. `evaluateSwitching()` exists but isn't called from interval loop.
-6. **Percent-based hashrate rule** — Needs per-worker baseline hashrate. Only absolute threshold works.
-7. **No API auth** — API routes don't check session. Dashboard pages are gated but API routes are open.
-8. **GET routes have no try-catch** — DB connection failures would return raw 500. Acceptable for MVP.
-9. **Settings page** — No create/edit forms. Display only.
+3. **REJECTED_SHARES_HIGH rule** — Returns `false` always. Needs metric aggregation over time window.
+4. **PROFITABILITY_SWITCH rule entity linkage** — Recommendations are logged via alerts/audit, but not yet attached to `rule_evaluations` for a specific `Rule` row.
+5. **Percent-based hashrate rule** — Needs per-worker baseline hashrate. Only absolute threshold works.
+6. **API auth scope** — Middleware secures all `/api/*` except `/api/auth/*`; page protection remains in layout-level session checks.
+7. **GET routes have no try-catch** — DB connection failures would return raw 500. Acceptable for MVP.
+8. **Settings page** — No create/edit forms. Display only.
 
 ## Blockers
 

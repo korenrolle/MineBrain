@@ -113,3 +113,19 @@
 **Rationale**: `prisma.update({ where: { id } })` throws if the record doesn't exist. Without a try-catch, this produces an unhandled 500 with a raw Prisma error message in the response. `prisma.findMany({ where: { ... } })` never throws for missing records — it returns an empty array. So GET routes are inherently safe against invalid IDs, while mutation routes are not.
 
 **Tradeoff**: GET routes will still return raw 500s on actual database connection failures. This is acceptable for MVP — a dead database is an infrastructure problem, not an application logic problem.
+
+### 15. API route protection via middleware + shared token verifier
+
+**Decision**: Protect Route Handlers centrally with `middleware.ts` for `/api/*` and explicitly exempt `/api/auth/*`.
+
+**Rationale**: Route-level session checks duplicate quickly and are easy to miss as APIs grow. Middleware gives one enforcement point and a consistent 401 JSON shape for unauthenticated calls. Token verification is shared via `lib/session-token.ts` to keep auth logic reusable between middleware and server-side session helpers.
+
+**Tradeoff**: Middleware auth enforcement depends on cookie/JWT verification at the edge/runtime boundary and is intentionally cookie-based (not bearer token support in V1.1).
+
+### 16. Profitability switching remains recommendation-only with deduped alerting
+
+**Decision**: Wire profitability recommendations into the recurring brain loop, but persist them as alerts + audit entries (no live switch execution).
+
+**Rationale**: This makes profitability intelligence operationally visible while keeping V1.1 safe. Recommendations are surfaced in existing UI without enabling risky automation. Duplicate suppression is done by worker-scoped source and a recommendation signature in alert metadata, preventing cycle-by-cycle alert spam when market deltas are unchanged.
+
+**Tradeoff**: Recommendations are not yet represented as first-class `rule_evaluations` tied to a specific `Rule` row; they are represented through alerts/audit until profitability rule binding is formalized.
